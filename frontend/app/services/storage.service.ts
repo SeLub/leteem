@@ -1,13 +1,5 @@
-import {
-  base64ToUint8,
-  encryptWithKey,
-  decryptWithKey,
-  randomBytes,
-  testKeyImport,
-  toArrayBuffer,
-  uint8ToBase64,
-  deriveEncryptionKeyFromHash,
-} from '@/lib/crypto';
+import { decryptAead, encryptAead, fromBase64, randomBytes } from '@me2em/crypto';
+import { deriveEncryptionKeyFromHash, toArrayBuffer } from '@/lib/identity';
 import {
   getSessionCryptoKey,
   // getSessionPrivateKeyHash,
@@ -332,7 +324,7 @@ export class StorageService {
       const baseKey = await StorageService.getBaseKey(identityId);
 
       const encryptionKey = await deriveEncryptionKeyFromHash(baseKey, handleId, context);
-      const { encrypted: enc, iv } = await encryptWithKey(textBytes, encryptionKey);
+      const { ciphertext: enc, iv } = await encryptAead(encryptionKey, textBytes);
 
       return {
         encrypted: enc,
@@ -406,9 +398,9 @@ export class StorageService {
         encryptedStorage.context
       );
 
-      const decrypted = await decryptWithKey(
-        encryptedStorage.encrypted,
+      const decrypted = await decryptAead(
         encryptionKey,
+        encryptedStorage.encrypted,
         encryptedStorage.iv
       );
 
@@ -473,7 +465,7 @@ export class StorageService {
       const baseKey = await StorageService.getBaseKey(identityId);
 
       const encryptionKey = await deriveEncryptionKeyFromHash(baseKey, handleId, 'message');
-      const { encrypted: enc, iv: newIv } = await encryptWithKey(textBytes, encryptionKey);
+      const { ciphertext: enc, iv: newIv } = await encryptAead(encryptionKey, textBytes);
 
       const message: Message = {
         id,
@@ -547,9 +539,9 @@ export class StorageService {
           };
 
           const encryptionKey = await deriveEncryptionKeyFromHash(baseKey, handleId, 'message');
-          const decrypted = await decryptWithKey(
-            encryptedStorage.encrypted,
+          const decrypted = await decryptAead(
             encryptionKey,
+            encryptedStorage.encrypted,
             encryptedStorage.iv
           );
           const text = new TextDecoder().decode(decrypted);
@@ -975,7 +967,7 @@ export class StorageService {
    * Генерация соли для файлов
    */
   private static async generateFileSalt(handleId: string): Promise<Uint8Array> {
-    const handleIdBytes = base64ToUint8(handleId);
+    const handleIdBytes = fromBase64(handleId);
     const timestampBytes = new TextEncoder().encode(Date.now().toString());
 
     const combined = new Uint8Array(handleIdBytes.length + timestampBytes.length);
@@ -990,7 +982,7 @@ export class StorageService {
    * Деривация ключа для файлов
    */
   private static async deriveFileKey(handleId: string, salt: Uint8Array): Promise<CryptoKey> {
-    const handleIdBytes = base64ToUint8(handleId);
+    const handleIdBytes = fromBase64(handleId);
 
     const baseKey = await crypto.subtle.importKey(
       'raw',

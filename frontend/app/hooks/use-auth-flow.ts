@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 
 import { toast } from 'sonner';
-import { generateSeedPhrase, hashPrivateKey, pkcs8ToRawPrivateKey } from '@/lib/crypto';
+import { generateSeedPhrase } from '@me2em/core';
+import { hashPrivateKey, pkcs8ToRawPrivateKey } from '@/lib/identity';
 import {
   AccountService,
   secureClearUint8Array,

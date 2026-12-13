@@ -1,11 +1,10 @@
+import { generateSeedPhrase, validateSeedPhrase } from '@me2em/core';
 import {
   deriveKeyPairFromSeed,
   encryptSeedForCloud,
-  generateSeedPhrase,
   hashPrivateKey,
   pkcs8ToRawPrivateKey,
-  validateSeedPhrase,
-} from '../lib/crypto';
+} from '../lib/identity';
 import { AuthService } from './auth.service';
 import { CloudBackupService } from './cloud-backup.service';
 import { DeviceService } from './device.service';

@@ -16,8 +16,8 @@ import {
   getSessionPrivateKeyHash,
   clearSessionPrivateKeyHash,
 } from '@/services/account.service';
-import { deriveKeyPairFromSeed, generateSeedPhrase, hashPrivateKey } from '@/lib/crypto';
-import { pkcs8ToRawPrivateKey } from '@/lib/crypto';
+import { generateSeedPhrase } from '@me2em/core';
+import { deriveKeyPairFromSeed, hashPrivateKey, pkcs8ToRawPrivateKey } from '@/lib/identity';
 
 // ============================================================================
 // Unit Tests: Hash-Based Encryption Core Functions
