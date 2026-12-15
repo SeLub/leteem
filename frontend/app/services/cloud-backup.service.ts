@@ -1,5 +1,6 @@
-import { decryptSeedFromCloud } from '../lib/crypto';
-import type { EncryptedSeedData } from '../lib/crypto/types';
+import { deriveKeyArgon2id, toHex } from '@me2em/crypto';
+import { decryptSeedFromCloud } from '../lib/identity';
+import type { EncryptedSeedData } from '../lib/identity';
 import { MediaService } from './media.service';
 
 // ============================================================================
@@ -22,29 +23,15 @@ export class CloudBackupService {
    * Compute storage path from password using Argon2id
    */
   static async computeStoragePath(password: string): Promise<string> {
-    // Use a fixed public salt that's built into the client code
-    // This provides protection against rainbow table attacks but doesn't need to be secret
-    const encoder = new TextEncoder();
-    const publicSalt = encoder.encode('besafe_seed_salt_v1'); // Should be configurable
-
-    // Use Argon2id similar to how it's used in encryptSeedForCloud
-    // Import the argon2id function from hash-wasm that's already used in the project
-    const { argon2id } = await import('hash-wasm');
-
-    // Combine password with public salt
-    const combinedSalt = new Uint8Array([...publicSalt]);
-
-    const hash = await argon2id({
-      password,
-      salt: combinedSalt,
-      iterations: 3, // timeCost
-      memorySize: 65536, // memoryCost in KB
-      parallelism: 4, // parallelism
-      hashLength: 32, // hashLength in bytes
-      outputType: 'hex', // Return hex string directly
-    });
-
-    return hash;
+    // Fixed public salt built into the client: rainbow-table protection
+    // without needing to be secret. Derivation goes through @me2em/crypto's
+    // Argon2id INTERACTIVE profile (t=3, m=65536, p=4, 32B) — the same params
+    // the original hash-wasm call used — and the 32-byte key is rendered as
+    // lowercase hex, so existing storage paths are unchanged for ASCII
+    // passwords.
+    const publicSalt = new TextEncoder().encode('besafe_seed_salt_v1');
+    const { key } = await deriveKeyArgon2id(password, publicSalt, 'INTERACTIVE');
+    return toHex(key);
   }
 
   // ==========================================================================
@@ -213,7 +200,7 @@ export class CloudBackupService {
 
     // 2. Decrypt the seed using the password and userId
     try {
-      const seed = await decryptSeedFromCloud(encryptedSeed, password, handleId);
+      const seed = await decryptSeedFromCloud(encryptedSeed, password);
       return seed;
     } catch (error) {
       console.error('Decryption failed:', error);

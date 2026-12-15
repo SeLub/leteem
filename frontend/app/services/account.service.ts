@@ -1,11 +1,9 @@
+import { generateSeedPhrase, validateSeedPhrase } from '@me2em/core';
+import { hashIdentityMaterial, importAeadKey } from '@me2em/crypto';
 import {
   deriveKeyPairFromSeed,
   encryptSeedForCloud,
-  generateSeedPhrase,
-  hashPrivateKey,
-  pkcs8ToRawPrivateKey,
-  validateSeedPhrase,
-} from '../lib/crypto';
+} from '../lib/identity';
 import { AuthService } from './auth.service';
 import { CloudBackupService } from './cloud-backup.service';
 import { DeviceService } from './device.service';
@@ -117,15 +115,15 @@ export class AccountService {
     // 3. Generate new seed
     const seed = await generateSeedPhrase();
     const keyPair = await deriveKeyPairFromSeed(seed);
-    const publicKeyBase64 = keyPair.publicKeyBase64;
+    const identityId = keyPair.identityId;
 
     // 4. Generate client data
     const { deviceId, deviceName } = AccountService.getDeviceInfo();
 
     // 5. Login (creates identity if first time) on server
-    // Private key is used for signing auth challenges
+    // Raw 32-byte private key signs the auth challenge, then is destroyed.
     const result = await AuthService.login({
-      publicKey: publicKeyBase64,
+      publicKey: identityId,
       privateKey: keyPair.privateKey,
       deviceId,
       deviceName,
@@ -135,35 +133,23 @@ export class AccountService {
     await StorageService.initialize(result.identityId);
 
     // 7. NOW save public key to IndexedDB (requires initialized database)
-    await StorageService.storePublicKey(publicKeyBase64);
+    await StorageService.storePublicKey(identityId);
 
-    // 8. Authentication successful - now hash the private key and destroy the original
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-    const privateKeyHash = await hashPrivateKey(rawPrivateKey);
-
-    // 🔐 Import as non-extractable CryptoKey for secure storage
-    const baseKey = await crypto.subtle.importKey(
-      'raw',
-      privateKeyHash as BufferSource, // Type assertion for TypeScript compatibility
-      { name: 'PBKDF2', hash: 'SHA-256' },
-      false, // 🔑 CRITICAL: extractable: false — key cannot be exported
-      ['deriveKey'] // Only allow key derivation operations
-    );
+    // 8. Derive the session cache key from identityId-scoped hPK material and
+    // wipe the raw private key — only the non-extractable AES-GCM CryptoKey
+    // remains, persisted to IndexedDB for cross-refresh decryption.
+    const loginMaterial = await hashIdentityMaterial(keyPair.privateKey, identityId);
+    const cacheKey = await importAeadKey(loginMaterial);
 
     // 🔐 Store in IndexedDB for persistence across page refreshes
-    await StorageService.storeEncryptionKey(result.identityId, baseKey);
+    await StorageService.storeEncryptionKey(result.identityId, cacheKey);
 
     // 🔐 Keep RAM reference for performance (avoid DB reads on every encryption)
-    setSessionCryptoKey(baseKey);
+    setSessionCryptoKey(cacheKey);
 
-    // 🔐 Securely destroy raw hash (only CryptoKey remains, which is non-extractable)
-
-    // Securely destroy the private key (overwrite with random before clearing)
-    secureClearUint8Array(rawPrivateKey);
+    // Securely destroy the raw private key and the login material
     secureClearUint8Array(keyPair.privateKey);
-
-    // Store ONLY the hash for encryption operations
-    secureClearUint8Array(privateKeyHash);
+    secureClearUint8Array(loginMaterial);
 
     await new Promise(resolve => setTimeout(resolve, 2000));
 
@@ -188,12 +174,12 @@ export class AccountService {
       throw new Error(`Cloud backup failed: ${uploadResult.message || 'Unknown error'}`);
     }
 
-    AccountService.downloadBackupFile(encrypted, publicKeyBase64);
+    AccountService.downloadBackupFile(encrypted, identityId);
 
     return {
       privateKey: keyPair.privateKey,
       publicKey: keyPair.publicKey,
-      publicKeyBase64,
+      identityId,
       userId: result.identityId,
     };
   }
@@ -206,15 +192,15 @@ export class AccountService {
     // 1. Generate new seed
     const seed = await generateSeedPhrase();
     const keyPair = await deriveKeyPairFromSeed(seed);
-    const publicKeyBase64 = keyPair.publicKeyBase64;
+    const identityId = keyPair.identityId;
 
     // 2. Generate client data
     const { deviceId, deviceName } = AccountService.getDeviceInfo();
 
     // 3. Login (creates identity if first time) on server
-    // Private key is used for signing auth challenges
+    // Raw 32-byte private key signs the auth challenge, then is destroyed.
     const result = await AuthService.login({
-      publicKey: publicKeyBase64,
+      publicKey: identityId,
       privateKey: keyPair.privateKey,
       deviceId,
       deviceName,
@@ -224,35 +210,23 @@ export class AccountService {
     await StorageService.initialize(result.identityId);
 
     // 5. NOW save public key to IndexedDB (requires initialized database)
-    await StorageService.storePublicKey(publicKeyBase64);
+    await StorageService.storePublicKey(identityId);
 
-    // 6. Authentication successful - now hash the private key and destroy the original
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-    const privateKeyHash = await hashPrivateKey(rawPrivateKey);
-
-    // 🔐 Import as non-extractable CryptoKey for secure storage
-    const baseKey = await crypto.subtle.importKey(
-      'raw',
-      privateKeyHash as BufferSource, // Type assertion for TypeScript compatibility
-      { name: 'PBKDF2', hash: 'SHA-256' },
-      false, // 🔑 CRITICAL: extractable: false — key cannot be exported
-      ['deriveKey'] // Only allow key derivation operations
-    );
+    // 6. Derive the session cache key from identityId-scoped hPK material and
+    // wipe the raw private key — only the non-extractable AES-GCM CryptoKey
+    // remains, persisted to IndexedDB for cross-refresh decryption.
+    const loginMaterial = await hashIdentityMaterial(keyPair.privateKey, identityId);
+    const cacheKey = await importAeadKey(loginMaterial);
 
     // 🔐 Store in IndexedDB for persistence across page refreshes
-    await StorageService.storeEncryptionKey(result.identityId, baseKey);
+    await StorageService.storeEncryptionKey(result.identityId, cacheKey);
 
     // 🔐 Keep RAM reference for performance (avoid DB reads on every encryption)
-    setSessionCryptoKey(baseKey);
+    setSessionCryptoKey(cacheKey);
 
-    // 🔐 Securely destroy raw hash (only CryptoKey remains, which is non-extractable)
-
-    // Securely destroy the private key
-    secureClearUint8Array(rawPrivateKey);
+    // Securely destroy the raw private key and the login material
     secureClearUint8Array(keyPair.privateKey);
-
-    // Store ONLY the hash for encryption operations
-    secureClearUint8Array(privateKeyHash);
+    secureClearUint8Array(loginMaterial);
 
     // Wait briefly to ensure user profile is created on the backend
     await new Promise(resolve => setTimeout(resolve, 2000));
@@ -260,7 +234,7 @@ export class AccountService {
     return {
       privateKey: keyPair.privateKey,
       publicKey: keyPair.publicKey,
-      publicKeyBase64,
+      identityId,
       userId: result.identityId,
     };
   }
@@ -279,21 +253,14 @@ export class AccountService {
     // Derive keys from the recovered seed
     const keyPair = await deriveKeyPairFromSeed(seed);
 
-    // Keep a reference to the private key BEFORE clearing
-    const privateKeyForLogin = keyPair.privateKey.slice(); // Make a copy to preserve
+    // Keep a copy of the raw private key for the caller's challenge-signing and
+    // cache-key derivation; wipe the keyPair's reference.
+    const privateKeyForLogin = keyPair.privateKey.slice();
 
-    // Hash the private key and destroy the original
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-    const privateKeyHash = await hashPrivateKey(rawPrivateKey);
-
-    secureClearUint8Array(rawPrivateKey);
     secureClearUint8Array(keyPair.privateKey);
 
-    // Store only the hash for encryption
-    secureClearUint8Array(privateKeyHash);
-
     return {
-      publicKeyBase64: keyPair.publicKeyBase64,
+      identityId: keyPair.identityId,
       privateKey: privateKeyForLogin,
     };
   }
@@ -311,21 +278,14 @@ export class AccountService {
     // Derive keys
     const keyPair = await deriveKeyPairFromSeed(seed);
 
-    // Keep a reference to the private key BEFORE clearing
-    const privateKeyForLogin = keyPair.privateKey.slice(); // Make a copy to preserve
+    // Keep a copy of the raw private key for the caller's challenge-signing and
+    // cache-key derivation; wipe the keyPair's reference.
+    const privateKeyForLogin = keyPair.privateKey.slice();
 
-    // Hash the private key and destroy the original
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-    const privateKeyHash = await hashPrivateKey(rawPrivateKey);
-
-    secureClearUint8Array(rawPrivateKey);
     secureClearUint8Array(keyPair.privateKey);
 
-    // Store only the hash for encryption
-    secureClearUint8Array(privateKeyHash);
-
     return {
-      publicKeyBase64: keyPair.publicKeyBase64,
+      identityId: keyPair.identityId,
       privateKey: privateKeyForLogin,
     };
   }

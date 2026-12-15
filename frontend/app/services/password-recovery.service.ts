@@ -141,8 +141,8 @@ export class PasswordRecoveryService {
 
       // Attempt to decrypt with the provided password
       try {
-        const { decryptSeedFromCloud } = await import('../lib/crypto');
-        const seed = await decryptSeedFromCloud(encryptedSeed, password, identityId);
+        const { decryptSeedFromCloud } = await import('../lib/identity');
+        const seed = await decryptSeedFromCloud(encryptedSeed, password);
         return seed;
       } catch (decryptionError) {
         console.error('Decryption failed - likely wrong password:', decryptionError);

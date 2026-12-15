@@ -1,439 +1,213 @@
 /**
- * Phase 5: Encryption & Database Isolation - Automated Test Suite
+ * Phase 5: Identity & Encryption — Automated Test Suite
  *
- * Tests hash-based encryption implementation and per-account database isolation.
+ * Tests the @me2em-native identity & encryption model that replaced the old
+ * in-tree hash-based implementation:
+ *   - deriveKeyPairFromSeed (raw 32B Ed25519 privateKey + base64url identityId)
+ *   - hashIdentityMaterial (identityId-scoped hPK session material)
+ *   - importAeadKey + encryptAead/decryptAead (single non-extractable AES-GCM
+ *     cache key per identity — the StorageService model)
+ *   - session CryptoKey RAM management (setSessionCryptoKey/get/clear)
+ *
  * Run with: npm run test -- phase5-encryption-validation.spec.ts
- *
- * NOTE: Tests that require IndexedDB (database isolation tests) are designed to
- * fail gracefully in Node.js test environment. These should be run in browser
- * or with a proper jsdom/browser environment. See PHASE_5_TESTING_EXECUTION.md
- * for manual testing procedures.
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
 import {
-  setSessionPrivateKeyHash,
-  getSessionPrivateKeyHash,
-  clearSessionPrivateKeyHash,
+  setSessionCryptoKey,
+  getSessionCryptoKey,
+  clearSessionCryptoKey,
 } from '@/services/account.service';
-import { deriveKeyPairFromSeed, generateSeedPhrase, hashPrivateKey } from '@/lib/crypto';
-import { pkcs8ToRawPrivateKey } from '@/lib/crypto';
+import { generateSeedPhrase } from '@me2em/core';
+import {
+  decryptAead,
+  encryptAead,
+  hashIdentityMaterial,
+  importAeadKey,
+} from '@me2em/crypto';
+import { deriveKeyPairFromSeed } from '@/lib/identity';
+
+const enc = new TextEncoder();
 
 // ============================================================================
-// Unit Tests: Hash-Based Encryption Core Functions
+// Unit Tests: Keypair derivation
 // ============================================================================
 
-describe('Phase 5: Hash-Based Encryption - Unit Tests', () => {
-  describe('hashPrivateKey()', () => {
-    it('should produce a valid SHA-256 hash from private key', async () => {
-      // Generate a seed and derive keypair
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-
-      // Hash the private key
-      const hash = await hashPrivateKey(rawPrivateKey);
-
-      // Verify hash properties
-      expect(hash).toBeInstanceOf(Uint8Array);
-      expect(hash.length).toBe(32); // SHA-256 = 32 bytes
-    });
-
-    it('should produce deterministic hashes (same input = same output)', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-
-      const hash1 = await hashPrivateKey(rawPrivateKey);
-      const hash2 = await hashPrivateKey(rawPrivateKey);
-
-      // Hashes should be identical (deterministic)
-      expect(hash1).toEqual(hash2);
-    });
-
-    it('should produce different hashes for different private keys', async () => {
-      const seed1 = await generateSeedPhrase();
-      const seed2 = await generateSeedPhrase();
-
-      const keyPair1 = await deriveKeyPairFromSeed(seed1);
-      const keyPair2 = await deriveKeyPairFromSeed(seed2);
-
-      const rawKey1 = pkcs8ToRawPrivateKey(keyPair1.privateKey);
-      const rawKey2 = pkcs8ToRawPrivateKey(keyPair2.privateKey);
-
-      const hash1 = await hashPrivateKey(rawKey1);
-      const hash2 = await hashPrivateKey(rawKey2);
-
-      // Different keys should produce different hashes
-      expect(hash1).not.toEqual(hash2);
-    });
-
-    it('should not be reversible (one-way function)', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-      const hash = await hashPrivateKey(rawPrivateKey);
-
-      // Hash should be different from original (one-way)
-      expect(hash).not.toEqual(rawPrivateKey);
-      expect(hash.length).toBe(rawPrivateKey.length); // Same length doesn't matter
-    });
+describe('Phase 5: deriveKeyPairFromSeed', () => {
+  it('derives a raw 32B privateKey, 32B publicKey, base64url identityId', async () => {
+    const seed = await generateSeedPhrase();
+    const kp = await deriveKeyPairFromSeed(seed);
+    expect(kp.privateKey).toBeInstanceOf(Uint8Array);
+    expect(kp.privateKey.length).toBe(32); // raw Ed25519, NOT PKCS#8 (was 48)
+    expect(kp.publicKey.length).toBe(32);
+    expect(kp.identityId).toMatch(/^[A-Za-z0-9_-]{43}$/); // base64url, no padding
   });
 
-  describe('Session Private Key Hash Management', () => {
-    afterEach(() => {
-      clearSessionPrivateKeyHash();
-    });
+  it('is deterministic (same seed -> same identityId + publicKey)', async () => {
+    const seed = await generateSeedPhrase();
+    const a = await deriveKeyPairFromSeed(seed);
+    const b = await deriveKeyPairFromSeed(seed);
+    expect(a.identityId).toBe(b.identityId);
+    expect(a.publicKey).toEqual(b.publicKey);
+  });
 
-    it('should set and retrieve session private key hash', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-      const hash = await hashPrivateKey(rawPrivateKey);
+  it('derives different identityIds from different seeds', async () => {
+    const a = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const b = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    expect(a.identityId).not.toBe(b.identityId);
+  });
 
-      // Set the hash
-      setSessionPrivateKeyHash(hash);
-
-      // Retrieve it
-      const retrieved = getSessionPrivateKeyHash();
-      expect(retrieved).toEqual(hash);
-    });
-
-    it('should clear session private key hash securely', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-      const hash = await hashPrivateKey(rawPrivateKey);
-
-      setSessionPrivateKeyHash(hash);
-      expect(getSessionPrivateKeyHash()).not.toBeNull();
-
-      // Clear it
-      clearSessionPrivateKeyHash();
-      expect(getSessionPrivateKeyHash()).toBeNull();
-    });
-
-    it('should return null when no hash is set', () => {
-      clearSessionPrivateKeyHash();
-      expect(getSessionPrivateKeyHash()).toBeNull();
-    });
+  it('rejects an invalid seed phrase', async () => {
+    await expect(deriveKeyPairFromSeed(['invalid', 'seed', 'words'])).rejects.toThrow(
+      'Invalid seed phrase'
+    );
   });
 });
 
 // ============================================================================
-// Integration Tests: Key Derivation & Security
+// Unit Tests: identityId-scoped session material
 // ============================================================================
 
-describe('Phase 5: Key Derivation & Security - Integration Tests', () => {
-  afterEach(() => {
-    clearSessionPrivateKeyHash();
+describe('Phase 5: hashIdentityMaterial', () => {
+  it('produces a 32B identityId-scoped hash', async () => {
+    const kp = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const h = await hashIdentityMaterial(kp.privateKey, kp.identityId);
+    expect(h).toBeInstanceOf(Uint8Array);
+    expect(h.length).toBe(32);
   });
 
-  describe('Keypair Derivation from Seed', () => {
-    it('should derive consistent keypairs from same seed', async () => {
-      const seed = await generateSeedPhrase();
-
-      const keyPair1 = await deriveKeyPairFromSeed(seed);
-      const keyPair2 = await deriveKeyPairFromSeed(seed);
-
-      // Same seed should produce same public key
-      expect(keyPair1.publicKeyBase64).toBe(keyPair2.publicKeyBase64);
-    });
-
-    it('should produce different keypairs from different seeds', async () => {
-      const seed1 = await generateSeedPhrase();
-      const seed2 = await generateSeedPhrase();
-
-      const keyPair1 = await deriveKeyPairFromSeed(seed1);
-      const keyPair2 = await deriveKeyPairFromSeed(seed2);
-
-      // Different seeds should produce different public keys
-      expect(keyPair1.publicKeyBase64).not.toBe(keyPair2.publicKeyBase64);
-    });
-
-    it('should validate seed phrase before deriving keys', async () => {
-      const invalidSeed = ['invalid', 'seed', 'words'];
-
-      await expect(deriveKeyPairFromSeed(invalidSeed)).rejects.toThrow('Invalid seed phrase');
-    });
+  it('is deterministic for the same (privateKey, identityId)', async () => {
+    const kp = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const h1 = await hashIdentityMaterial(kp.privateKey, kp.identityId);
+    const h2 = await hashIdentityMaterial(kp.privateKey, kp.identityId);
+    expect(h1).toEqual(h2);
   });
 
-  describe('Hash-Based Session Management', () => {
-    it('should set and manage session private key hash', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-      const hash = await hashPrivateKey(rawPrivateKey);
+  it('differs across identities (identityId scoping)', async () => {
+    const a = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const b = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const ha = await hashIdentityMaterial(a.privateKey, a.identityId);
+    const hb = await hashIdentityMaterial(b.privateKey, b.identityId);
+    expect(ha).not.toEqual(hb);
+  });
 
-      // Initially null
-      expect(getSessionPrivateKeyHash()).toBeNull();
-
-      // Set hash
-      setSessionPrivateKeyHash(hash);
-      expect(getSessionPrivateKeyHash()).toEqual(hash);
-
-      // Clear hash
-      clearSessionPrivateKeyHash();
-      expect(getSessionPrivateKeyHash()).toBeNull();
-    });
-
-    it('should only store hash, never original private key', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-      const hash = await hashPrivateKey(rawPrivateKey);
-
-      setSessionPrivateKeyHash(hash);
-      const sessionHash = getSessionPrivateKeyHash();
-
-      // Hash should not equal raw private key
-      expect(sessionHash).not.toEqual(rawPrivateKey);
-
-      // Hash should be 32 bytes (SHA-256)
-      expect(sessionHash?.length).toBe(32);
-    });
+  it('is one-way (hash != privateKey)', async () => {
+    const kp = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const h = await hashIdentityMaterial(kp.privateKey, kp.identityId);
+    expect(h).not.toEqual(kp.privateKey);
   });
 });
 
 // ============================================================================
-// Integration Tests: Multi-User Hash Isolation
+// Session CryptoKey Management (RAM cache key)
 // ============================================================================
 
-describe('Phase 5: Multi-User Hash Isolation - Integration Tests', () => {
+describe('Phase 5: Session CryptoKey Management', () => {
   afterEach(() => {
-    clearSessionPrivateKeyHash();
+    clearSessionCryptoKey();
   });
 
-  describe('Hash Isolation Between Users', () => {
-    it('should generate different hashes for different private keys', async () => {
-      // User A generates keypair
-      const seedA = await generateSeedPhrase();
-      const keyPairA = await deriveKeyPairFromSeed(seedA);
-      const rawKeyA = pkcs8ToRawPrivateKey(keyPairA.privateKey);
-      const hashA = await hashPrivateKey(rawKeyA);
-
-      // User B generates keypair
-      const seedB = await generateSeedPhrase();
-      const keyPairB = await deriveKeyPairFromSeed(seedB);
-      const rawKeyB = pkcs8ToRawPrivateKey(keyPairB.privateKey);
-      const hashB = await hashPrivateKey(rawKeyB);
-
-      // Different users should have completely different hashes
-      expect(hashA).not.toEqual(hashB);
-      expect(hashA.length).toBe(hashB.length); // Both 32 bytes
-    });
-
-    it('should isolate session hashes for different users', async () => {
-      const seed1 = await generateSeedPhrase();
-      const keyPair1 = await deriveKeyPairFromSeed(seed1);
-      const rawKey1 = pkcs8ToRawPrivateKey(keyPair1.privateKey);
-      const hash1 = await hashPrivateKey(rawKey1);
-
-      // User 1 session
-      setSessionPrivateKeyHash(hash1);
-      const sessionHash1 = getSessionPrivateKeyHash();
-      expect(sessionHash1).toEqual(hash1);
-
-      // Simulate logout
-      clearSessionPrivateKeyHash();
-      expect(getSessionPrivateKeyHash()).toBeNull();
-
-      // User 2 session
-      const seed2 = await generateSeedPhrase();
-      const keyPair2 = await deriveKeyPairFromSeed(seed2);
-      const rawKey2 = pkcs8ToRawPrivateKey(keyPair2.privateKey);
-      const hash2 = await hashPrivateKey(rawKey2);
-
-      setSessionPrivateKeyHash(hash2);
-      const sessionHash2 = getSessionPrivateKeyHash();
-      expect(sessionHash2).toEqual(hash2);
-      expect(sessionHash2).not.toEqual(sessionHash1);
-    });
-
-    it('should prevent hash reuse between sessions', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-      const hash = await hashPrivateKey(rawKey);
-
-      // Session 1
-      setSessionPrivateKeyHash(hash);
-      const savedHash = getSessionPrivateKeyHash();
-
-      // Logout clears hash
-      clearSessionPrivateKeyHash();
-      expect(getSessionPrivateKeyHash()).toBeNull();
-
-      // Session 2 (even with same seed, we wouldn't use saved hash directly)
-      setSessionPrivateKeyHash(hash);
-      expect(getSessionPrivateKeyHash()).toEqual(savedHash);
-
-      // Logout again
-      clearSessionPrivateKeyHash();
-      expect(getSessionPrivateKeyHash()).toBeNull();
-    });
+  it('sets and retrieves a non-extractable AES-GCM cache key', async () => {
+    const kp = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const material = await hashIdentityMaterial(kp.privateKey, kp.identityId);
+    const cacheKey = await importAeadKey(material);
+    setSessionCryptoKey(cacheKey);
+    const retrieved = getSessionCryptoKey();
+    expect(retrieved).toBe(cacheKey);
+    expect(retrieved?.extractable).toBe(false);
+    expect(retrieved?.algorithm.name).toBe('AES-GCM');
   });
 
-  describe('Hash Security Properties', () => {
-    it('should produce one-way hashes that cannot be reversed', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
+  it('clears the session cache key on logout', async () => {
+    const kp = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const material = await hashIdentityMaterial(kp.privateKey, kp.identityId);
+    setSessionCryptoKey(await importAeadKey(material));
+    expect(getSessionCryptoKey()).not.toBeNull();
+    clearSessionCryptoKey();
+    expect(getSessionCryptoKey()).toBeNull();
+  });
 
-      const hash = await hashPrivateKey(rawPrivateKey);
+  it('returns null when no cache key is set', () => {
+    clearSessionCryptoKey();
+    expect(getSessionCryptoKey()).toBeNull();
+  });
 
-      // Hash should be different from original
-      expect(hash).not.toEqual(rawPrivateKey);
+  it('isolates cache keys between two sessions', async () => {
+    const a = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const b = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const keyA = await importAeadKey(await hashIdentityMaterial(a.privateKey, a.identityId));
+    const keyB = await importAeadKey(await hashIdentityMaterial(b.privateKey, b.identityId));
 
-      // Hashing the hash should produce different result (one-way)
-      const hashOfHash = await hashPrivateKey(hash);
-      expect(hashOfHash).not.toEqual(hash);
-    });
+    setSessionCryptoKey(keyA);
+    expect(getSessionCryptoKey()).toBe(keyA);
+    clearSessionCryptoKey();
 
-    it('should be deterministic - same key always produces same hash', async () => {
-      const seed = await generateSeedPhrase();
-      const keyPair = await deriveKeyPairFromSeed(seed);
-      const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-
-      const hash1 = await hashPrivateKey(rawPrivateKey);
-      const hash2 = await hashPrivateKey(rawPrivateKey);
-      const hash3 = await hashPrivateKey(rawPrivateKey);
-
-      // All hashes should be identical
-      expect(hash1).toEqual(hash2);
-      expect(hash2).toEqual(hash3);
-    });
+    setSessionCryptoKey(keyB);
+    expect(getSessionCryptoKey()).toBe(keyB);
+    expect(getSessionCryptoKey()).not.toBe(keyA);
   });
 });
 
 // ============================================================================
-// Security Behavior Tests
+// Cache-key encrypt/decrypt (the StorageService model)
 // ============================================================================
 
-describe('Phase 5: Security Behavior - Tests', () => {
-  afterEach(() => {
-    clearSessionPrivateKeyHash();
+describe('Phase 5: Cache-key encrypt/decrypt', () => {
+  it('round-trips a message through encryptAead/decryptAead', async () => {
+    const kp = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const cacheKey = await importAeadKey(
+      await hashIdentityMaterial(kp.privateKey, kp.identityId)
+    );
+    const msg = enc.encode('hello leteem — encrypted message round-trip');
+    const { ciphertext, iv } = await encryptAead(cacheKey, msg);
+    expect(iv.length).toBe(12);
+    const recovered = await decryptAead(cacheKey, ciphertext, iv);
+    expect(Array.from(recovered)).toEqual(Array.from(msg));
   });
 
-  it('should not store plaintext private keys in session', () => {
-    // This test ensures no plaintext keys are kept
-    expect(getSessionPrivateKeyHash()).toBeNull();
-  });
-
-  it('should clear session state on logout', async () => {
+  it('is deterministic across sessions (same seed -> same cache-key material)', async () => {
     const seed = await generateSeedPhrase();
-    const keyPair = await deriveKeyPairFromSeed(seed);
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-    const hash = await hashPrivateKey(rawPrivateKey);
-
-    // Set session
-    setSessionPrivateKeyHash(hash);
-    expect(getSessionPrivateKeyHash()).not.toBeNull();
-
-    // Simulate logout
-    clearSessionPrivateKeyHash();
-    expect(getSessionPrivateKeyHash()).toBeNull();
+    const a = await deriveKeyPairFromSeed(seed);
+    const b = await deriveKeyPairFromSeed(seed);
+    const ma = await hashIdentityMaterial(a.privateKey, a.identityId);
+    const mb = await hashIdentityMaterial(b.privateKey, b.identityId);
+    expect(ma).toEqual(mb);
   });
 
-  it('should properly overwrite hash on clear (memory safety)', async () => {
-    const seed = await generateSeedPhrase();
-    const keyPair = await deriveKeyPairFromSeed(seed);
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-    const hash = await hashPrivateKey(rawPrivateKey);
-
-    setSessionPrivateKeyHash(hash);
-    const originalHash = getSessionPrivateKeyHash();
-    expect(originalHash).toEqual(hash);
-
-    clearSessionPrivateKeyHash();
-
-    // After clear, should be null
-    expect(getSessionPrivateKeyHash()).toBeNull();
-
-    // Original hash reference should be garbage collectable
-    expect(originalHash).toBeDefined(); // Still exists in this scope
+  it('fails to decrypt with a wrong identity key (GCM auth)', async () => {
+    const a = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const b = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const encKey = await importAeadKey(await hashIdentityMaterial(a.privateKey, a.identityId));
+    const decKey = await importAeadKey(await hashIdentityMaterial(b.privateKey, b.identityId));
+    const { ciphertext, iv } = await encryptAead(encKey, enc.encode('secret'));
+    await expect(decryptAead(decKey, ciphertext, iv)).rejects.toThrow();
   });
 });
 
 // ============================================================================
-// Performance Tests
+// Performance
 // ============================================================================
 
-describe('Phase 5: Performance Benchmarks', () => {
-  afterEach(() => {
-    clearSessionPrivateKeyHash();
+describe('Phase 5: Performance', () => {
+  it('hashIdentityMaterial is fast (<50ms)', async () => {
+    const kp = await deriveKeyPairFromSeed(await generateSeedPhrase());
+    const t = performance.now();
+    await hashIdentityMaterial(kp.privateKey, kp.identityId);
+    expect(performance.now() - t).toBeLessThan(50);
   });
 
-  it('hash computation should be fast (<10ms)', async () => {
+  it('seed phrase generation is reasonably fast (<100ms)', async () => {
+    const t = performance.now();
     const seed = await generateSeedPhrase();
-    const keyPair = await deriveKeyPairFromSeed(seed);
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-
-    const startTime = performance.now();
-    const hash = await hashPrivateKey(rawPrivateKey);
-    const elapsed = performance.now() - startTime;
-
-    expect(elapsed).toBeLessThan(10);
-    expect(hash).toBeDefined();
-  });
-
-  it('seed phrase generation should be reasonably fast (<100ms)', async () => {
-    const startTime = performance.now();
-    const seed = await generateSeedPhrase();
-    const elapsed = performance.now() - startTime;
-
-    expect(elapsed).toBeLessThan(100);
+    expect(performance.now() - t).toBeLessThan(100);
     expect(seed).toHaveLength(12);
   });
 
-  it('keypair derivation should be reasonably fast (<200ms)', async () => {
+  it('keypair derivation is reasonably fast (<200ms)', async () => {
     const seed = await generateSeedPhrase();
-
-    const startTime = performance.now();
-    const keyPair = await deriveKeyPairFromSeed(seed);
-    const elapsed = performance.now() - startTime;
-
-    expect(elapsed).toBeLessThan(200);
-    expect(keyPair.publicKey).toBeDefined();
-  });
-
-  it('batch hash operations should complete in reasonable time', async () => {
-    const seeds = [];
-    for (let i = 0; i < 10; i++) {
-      seeds.push(await generateSeedPhrase());
-    }
-
-    const startTime = performance.now();
-    const hashes = await Promise.all(
-      seeds.map(async seed => {
-        const keyPair = await deriveKeyPairFromSeed(seed);
-        const rawKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-        return hashPrivateKey(rawKey);
-      })
-    );
-    const elapsed = performance.now() - startTime;
-
-    expect(elapsed).toBeLessThan(500); // 10 operations in under 500ms
-    expect(hashes).toHaveLength(10);
-    expect(hashes.every(h => h.length === 32)).toBe(true);
-  });
-
-  it('hash consistency across multiple calls', async () => {
-    const seed = await generateSeedPhrase();
-    const keyPair = await deriveKeyPairFromSeed(seed);
-    const rawPrivateKey = pkcs8ToRawPrivateKey(keyPair.privateKey);
-
-    const startTime = performance.now();
-    const hash1 = await hashPrivateKey(rawPrivateKey);
-    const hash2 = await hashPrivateKey(rawPrivateKey);
-    const hash3 = await hashPrivateKey(rawPrivateKey);
-    const elapsed = performance.now() - startTime;
-
-    // All 3 hashes should be identical
-    expect(hash1).toEqual(hash2);
-    expect(hash2).toEqual(hash3);
-
-    // And should be fast
-    expect(elapsed).toBeLessThan(50);
+    const t = performance.now();
+    const kp = await deriveKeyPairFromSeed(seed);
+    expect(performance.now() - t).toBeLessThan(200);
+    expect(kp.identityId).toBeDefined();
   });
 });
