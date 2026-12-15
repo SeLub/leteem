@@ -14,8 +14,9 @@
 //     existing IndexedDB encryption keys keep decrypting already-stored data).
 //   - PBKDF2 encryption-key derivation from the non-extractable baseKey.
 //   - Cloud seed backup encrypt/decrypt (Argon2id + AES-GCM + checksum),
-//     reimplemented on @me2em/crypto primitives, preserving the on-disk
-//     EncryptedSeedData format (split ciphertext/authTag, base64, v1).
+//     built on @me2em/crypto primitives (deriveKeyArgon2id + importAeadKey +
+//     encryptAead/decryptAead), preserving the on-disk EncryptedSeedData
+//     format (split ciphertext/authTag, base64, v1).
 //
 // All low-level primitives (HKDF, X25519, X3DH, channels, media chunks,
 // signatures, secure wipe, base64/hex/random) come from @me2em/crypto /
@@ -24,6 +25,8 @@
 import { crypto as me2emCrypto, get64ByteSeedFromMnemonic, validateSeedPhrase } from '@me2em/core';
 import {
   concat,
+  CryptoError,
+  decryptAead,
   deriveKeyArgon2id,
   encryptAead,
   fromBase64,
@@ -275,11 +278,9 @@ export async function decryptSeedFromCloud(
     const { key: keyMaterial } = await deriveKeyArgon2id(password, salt, 'INTERACTIVE');
     const aesKey = await importAeadKey(keyMaterial);
 
-    const decrypted = await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv: toArrayBuffer(iv) },
-      aesKey,
-      toArrayBuffer(encryptedBytes)
-    );
+    // decryptAead expects the ciphertext with the 16-byte GCM tag appended —
+    // exactly the blob rebuilt above. Mirrors encryptAead used on the way in.
+    const decrypted = await decryptAead(aesKey, encryptedBytes, iv);
     const decryptedText = new TextDecoder().decode(decrypted);
 
     if (!decryptedText.includes('|')) {
@@ -311,8 +312,9 @@ export async function decryptSeedFromCloud(
     if (error instanceof Error && error.message === 'Неверный пароль') {
       throw error;
     }
-    // GCM auth failure on a wrong password / corrupted backup.
-    if (error instanceof DOMException && error.name === 'OperationError') {
+    // decryptAead wraps a GCM auth failure (wrong password / corrupted backup)
+    // as a CryptoError with code DECRYPTION_FAILED.
+    if (error instanceof CryptoError && error.code === 'DECRYPTION_FAILED') {
       throw new Error('Invalid password or corrupted backup');
     }
     const errorMessage = error instanceof Error ? error.message : 'Unknown error';
