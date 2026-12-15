@@ -2,27 +2,44 @@
 //
 // Thin app-level identity & key-derivation glue built on the @me2em packages.
 //
-// leteem originally shipped a full in-tree crypto library (app/lib/crypto)
-// that duplicated the primitives now provided by @me2em/crypto and @me2em/core.
-// That library was removed; the functions kept here are the small, app-specific
-// pieces that have no direct @me2em equivalent:
-//   - Ed25519 keypair derivation from a BIP39 seed via the Me2eM protocol
-//     root-key derivation (deriveRootKey: HKDF-SHA256, me2em/identity/v1/root);
-//     the public key comes from @me2em/core's Ed25519 backend.
-//   - PKCS#8 <-> raw private key conversion (Web Crypto import/export glue).
-//   - SHA-256 private-key hash (the session baseKey; must stay plain SHA-256 so
-//     existing IndexedDB encryption keys keep decrypting already-stored data).
-//   - PBKDF2 encryption-key derivation from the non-extractable baseKey.
+// After the me2em-refactor, every cryptographic primitive is delegated to
+// @me2em/crypto / @me2em/core. The only pieces kept here are app-specific
+// compositions with no single native equivalent:
+//   - deriveKeyPairFromSeed: validateSeedPhrase + get64ByteSeedFromMnemonic +
+//     crypto.deriveRootKey + crypto.getPublicKey + base64urlEncode — a thin
+//     orchestration of native calls. The raw 32-byte Ed25519 root private key
+//     is returned directly (no PKCS#8 conversion: every caller previously
+//     converted PKCS#8 straight back to raw, so the encode/decode round-trip
+//     was dead weight).
 //   - Cloud seed backup encrypt/decrypt (Argon2id + AES-GCM + checksum),
-//     built on @me2em/crypto primitives (deriveKeyArgon2id + importAeadKey +
-//     encryptAead/decryptAead), preserving the on-disk EncryptedSeedData
-//     format (split ciphertext/authTag, base64, v1).
+//     built on @me2em/crypto primitives (generateArgon2Salt + deriveKeyArgon2id
+//     + importAeadKey + encryptAead/decryptAead) and @me2em/core's crypto.sha256
+//     for the checksum. The on-disk EncryptedSeedData v1 wire format (split
+//     ciphertext/authTag, base64) is preserved; the salt shrank to the
+//     canonical 16-byte INTERACTIVE length (generateArgon2Salt('INTERACTIVE')).
 //
-// All low-level primitives (HKDF, X25519, X3DH, channels, media chunks,
-// signatures, secure wipe, base64/hex/random) come from @me2em/crypto /
-// @me2em/core and are no longer duplicated here.
+// Removed (replaced by native / eliminated — no live users, no version
+// compatibility to preserve):
+//   - PKCS#8 <-> raw conversion (rawPrivateKeyToPkcs8 / pkcs8ToRawPrivateKey /
+//     PKCS8_ED25519_PREFIX): Web Crypto import/export glue no caller needed.
+//   - hashPrivateKey (plain SHA-256 of the key): replaced by @me2em/crypto's
+//     identityId-scoped hashIdentityMaterial (the protocol's hPK pattern).
+//     Callers import hashIdentityMaterial directly from '@me2em/crypto'.
+//   - deriveEncryptionKeyFromHash (per-handle PBKDF2 over a non-extractable
+//     CryptoKey): eliminated — callers now derive a single deterministic
+//     non-extractable AES-GCM cache key from hashIdentityMaterial and encrypt
+//     directly with encryptAead/decryptAead (see StorageService).
+//   - toArrayBuffer (Web Crypto BufferSource glue): removed; native functions
+//     take Uint8Array.
+//   - generateSeedChecksum / validateSeedChecksum switched from
+//     crypto.subtle.digest to crypto.sha256 (sync).
 
-import { crypto as me2emCrypto, get64ByteSeedFromMnemonic, validateSeedPhrase } from '@me2em/core';
+import {
+  crypto as me2emCrypto,
+  base64urlEncode,
+  get64ByteSeedFromMnemonic,
+  validateSeedPhrase,
+} from '@me2em/core';
 import {
   concat,
   CryptoError,
@@ -30,8 +47,8 @@ import {
   deriveKeyArgon2id,
   encryptAead,
   fromBase64,
+  generateArgon2Salt,
   importAeadKey,
-  randomBytes,
   toBase64,
   toHex,
 } from '@me2em/crypto';
@@ -41,10 +58,14 @@ import {
 // ─────────────────────────────────────────────────────────────
 
 export interface KeyPair {
-  privateKey: Uint8Array; // PKCS#8 format for Web Crypto API
-  publicKey: Uint8Array; // Raw public key (32 bytes)
-  publicKeyBase64: string;
-  seedBytes?: Uint8Array; // Full BIP39 seed (64 bytes, only for seed-based keys)
+  /** Raw 32-byte Ed25519 root private key (NOT PKCS#8). Wipe after use. */
+  privateKey: Uint8Array;
+  /** Raw 32-byte Ed25519 public key. */
+  publicKey: Uint8Array;
+  /** base64url identity identifier = base64urlEncode(publicKey). */
+  identityId: string;
+  /** Full 64-byte BIP39 seed (only present for seed-derived keys). */
+  seedBytes?: Uint8Array;
 }
 
 export interface EncryptedSeedData {
@@ -59,51 +80,8 @@ export interface EncryptedSeedData {
     memoryCost: number;
     parallelism: number;
     hashLength: number;
+    saltBytes: number;
   };
-}
-
-// ─────────────────────────────────────────────────────────────
-// Utility
-// ─────────────────────────────────────────────────────────────
-
-/** Return an ArrayBuffer view/copy of a Uint8Array (Web Crypto BufferSource). */
-export function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const buffer = bytes.buffer;
-  if (buffer instanceof ArrayBuffer) {
-    return buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-  }
-  // SharedArrayBuffer -> copy into a fresh ArrayBuffer.
-  const arrayBuffer = new ArrayBuffer(bytes.byteLength);
-  new Uint8Array(arrayBuffer).set(new Uint8Array(buffer, bytes.byteOffset, bytes.byteLength));
-  return arrayBuffer;
-}
-
-// ─────────────────────────────────────────────────────────────
-// PKCS#8 <-> raw Ed25519 private key conversion
-// ─────────────────────────────────────────────────────────────
-
-// ASN.1 prefix for an Ed25519 PKCS#8 private key (AlgorithmIdentifier OID
-// 1.3.101.112 + OCTET STRING wrappers). The 32-byte raw key is appended at
-// offset 16, producing the 48-byte SPKI/PKCS#8 blob Web Crypto expects.
-const PKCS8_ED25519_PREFIX = new Uint8Array([
-  0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
-]);
-
-export function rawPrivateKeyToPkcs8(rawPrivateKey: Uint8Array): Uint8Array {
-  if (rawPrivateKey.length !== 32) {
-    throw new Error(`Invalid private key length: ${rawPrivateKey.length}, expected 32`);
-  }
-  const pkcs8 = new Uint8Array(48);
-  pkcs8.set(PKCS8_ED25519_PREFIX);
-  pkcs8.set(rawPrivateKey, 16);
-  return pkcs8;
-}
-
-export function pkcs8ToRawPrivateKey(pkcs8Key: Uint8Array): Uint8Array {
-  if (pkcs8Key.length !== 48) {
-    throw new Error(`Invalid PKCS#8 key length: ${pkcs8Key.length}, expected 48`);
-  }
-  return pkcs8Key.slice(16, 48);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -118,8 +96,14 @@ export function pkcs8ToRawPrivateKey(pkcs8Key: Uint8Array): Uint8Array {
  * to `deriveRootKey` — `HKDF-SHA256(seed, "", "me2em/identity/v1/root", 32)`,
  * the exact computation `Identity.fromSeed` performs (specs/v1.0.md §2–§3) —
  * to produce the 32-byte Ed25519 root private key. The public key is derived
- * through @me2em/core's Ed25519 backend. This replaces leteem's legacy
- * `seed.slice(0, 32)` shortcut with the protocol's HKDF root derivation.
+ * through @me2em/core's Ed25519 backend, and `identityId` is its base64url
+ * encoding (the canonical @me2em identifier).
+ *
+ * The private key is returned as raw 32 bytes — callers that need to sign use
+ * @me2em/crypto's `signRawToBase64(privateKey, message)` directly, and the
+ * session cache key is derived via `hashIdentityMaterial(privateKey, identityId)`
+ * (imported from '@me2em/crypto'). Wipe `privateKey` once the cache key and any
+ * signatures are produced.
  */
 export async function deriveKeyPairFromSeed(seedWords: string[]): Promise<KeyPair> {
   const validation = validateSeedPhrase(seedWords);
@@ -128,88 +112,38 @@ export async function deriveKeyPairFromSeed(seedWords: string[]): Promise<KeyPai
   }
 
   const seedBytes = await get64ByteSeedFromMnemonic(seedWords);
-  const rawPrivateKey = me2emCrypto.deriveRootKey(seedBytes);
-  const publicKey = me2emCrypto.getPublicKey(rawPrivateKey);
-
-  const privateKey = rawPrivateKeyToPkcs8(rawPrivateKey);
-  const publicKeyBase64 = toBase64(publicKey);
+  const privateKey = me2emCrypto.deriveRootKey(seedBytes);
+  const publicKey = me2emCrypto.getPublicKey(privateKey);
+  const identityId = base64urlEncode(publicKey);
 
   return {
     privateKey,
     publicKey,
-    publicKeyBase64,
+    identityId,
     seedBytes,
   };
-}
-
-// ─────────────────────────────────────────────────────────────
-// Session encryption-key material (app-specific)
-// ─────────────────────────────────────────────────────────────
-
-/**
- * SHA-256 hash of the raw private key.
- *
- * App-level session baseKey material: a one-way, deterministic derivative kept
- * in RAM and imported as a non-extractable CryptoKey for local (IndexedDB)
- * message encryption. Distinct from @me2em/crypto's identityId-scoped
- * `hashIdentityMaterial` (the protocol's hPK pattern for session material and
- * cache wrapping): this app derives its local encryption baseKey directly from
- * the root private key.
- */
-export async function hashPrivateKey(privateKey: Uint8Array): Promise<Uint8Array> {
-  const hashBuffer = await crypto.subtle.digest('SHA-256', privateKey as BufferSource);
-  return new Uint8Array(hashBuffer);
-}
-
-/**
- * Derive an AES-256-GCM CryptoKey from the non-extractable session baseKey.
- *
- * PBKDF2 over the baseKey with `handleId:purpose` as salt. The derived key is
- * non-extractable and ready for Web Crypto AES-GCM. App-specific: no direct
- * @me2em equivalent (the baseKey is already a high-entropy non-extractable
- * CryptoKey, not a password).
- */
-export async function deriveEncryptionKeyFromHash(
-  baseKey: CryptoKey,
-  handleId: string,
-  purpose: string = 'message'
-): Promise<CryptoKey> {
-  const salt = new TextEncoder().encode(`${handleId}:${purpose}`);
-  return crypto.subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt: toArrayBuffer(salt),
-      iterations: 100000,
-      hash: 'SHA-256',
-    },
-    baseKey,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt']
-  );
 }
 
 // ─────────────────────────────────────────────────────────────
 // Cloud seed backup (Argon2id + AES-GCM + checksum)
 // ─────────────────────────────────────────────────────────────
 
-/** First 4 bytes of SHA-256(seedString) as 8 lowercase hex chars. */
-async function generateSeedChecksum(seedString: string): Promise<string> {
+/** First 4 bytes of SHA-256(seedString) as 8 lowercase hex chars (sync). */
+function generateSeedChecksum(seedString: string): string {
   const seedBytes = new TextEncoder().encode(seedString);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', seedBytes);
-  return toHex(new Uint8Array(hashBuffer).slice(0, 4));
+  return toHex(me2emCrypto.sha256(seedBytes).slice(0, 4));
 }
 
-async function validateSeedChecksum(seedString: string, storedChecksum: string): Promise<boolean> {
-  return storedChecksum === (await generateSeedChecksum(seedString));
+function validateSeedChecksum(seedString: string, storedChecksum: string): boolean {
+  return storedChecksum === generateSeedChecksum(seedString);
 }
 
 /**
  * Encrypt a seed phrase for cloud storage (Argon2id + AES-GCM) with a checksum
  * appended (`seed|checksum`). Preserves the EncryptedSeedData v1 wire format
- * (split ciphertext/authTag, base64 strings) so existing backups remain
- * restorable. Argon2id uses the @me2em/crypto INTERACTIVE profile, whose params
- * (t=3, m=65536, p=4, 32B) match the original implementation.
+ * (split ciphertext/authTag, base64 strings). Argon2id uses the @me2em/crypto
+ * INTERACTIVE profile (t=3, m=65536, p=4, 32-byte hash) with the canonical
+ * 16-byte salt from `generateArgon2Salt('INTERACTIVE')`.
  */
 export async function encryptSeedForCloud(
   seedWords: string[],
@@ -220,12 +154,12 @@ export async function encryptSeedForCloud(
     throw new Error(`Invalid seed phrase: ${validation.error}`);
   }
 
-  const salt = randomBytes(32);
+  const salt = generateArgon2Salt('INTERACTIVE');
   const { key: keyMaterial } = await deriveKeyArgon2id(password, salt, 'INTERACTIVE');
   const aesKey = await importAeadKey(keyMaterial);
 
   const seedString = seedWords.join(' ');
-  const checksum = await generateSeedChecksum(seedString);
+  const checksum = generateSeedChecksum(seedString);
   const dataBytes = new TextEncoder().encode(`${seedString}|${checksum}`);
 
   // encryptAead returns ciphertext with the 16-byte GCM tag appended; split it
@@ -246,6 +180,7 @@ export async function encryptSeedForCloud(
       memoryCost: 65536,
       parallelism: 4,
       hashLength: 32,
+      saltBytes: 16,
     },
   };
 }
@@ -269,7 +204,7 @@ export async function decryptSeedFromCloud(
     const ciphertext = fromBase64(encryptedData.encrypted);
     const authTag = fromBase64(encryptedData.authTag);
 
-    if (salt.length !== 32) throw new Error('Invalid salt length');
+    if (salt.length !== 16) throw new Error('Invalid salt length');
     if (iv.length !== 12) throw new Error('Invalid IV length');
     if (authTag.length !== 16) throw new Error('Invalid auth tag length');
 
@@ -294,8 +229,7 @@ export async function decryptSeedFromCloud(
       throw new Error('Invalid backup format');
     }
 
-    const isChecksumValid = await validateSeedChecksum(seedString, storedChecksum);
-    if (!isChecksumValid) {
+    if (!validateSeedChecksum(seedString, storedChecksum)) {
       // Checksum mismatch = wrong password.
       throw new Error('Неверный пароль');
     }

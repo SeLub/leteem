@@ -1,5 +1,4 @@
-import { decryptAead, encryptAead, fromBase64, randomBytes } from '@me2em/crypto';
-import { deriveEncryptionKeyFromHash, toArrayBuffer } from '@/lib/identity';
+import { decryptAead, encryptAead } from '@me2em/crypto';
 import {
   getSessionCryptoKey,
   // getSessionPrivateKeyHash,
@@ -93,8 +92,6 @@ export interface LocalBackup {
 
 export class StorageService {
   // RETENTION_KEY removed - retention period is now in profile.settings
-  private static readonly DEFAULT_KDF_ITERATIONS = 210000;
-  private static readonly AES_KEY_LENGTH = 256;
 
   // ==========================================================================
   // Database Initialization & Cleanup (Phase 4)
@@ -309,22 +306,22 @@ export class StorageService {
   // ==========================================================================
 
   /**
-   * Шифрование текстовых данных (hash-based, non-extractable CryptoKey)
+   * Шифрование текстовых данных (single non-extractable cache key per identity).
+   * `handleId` is accepted for API stability but unused under the unified
+   * cache-key model (no per-handle derivation).
    */
   static async encryptTextData(
     text: string,
     handleId: string,
     context: 'message' | 'contact' | 'metadata',
-    identityId: string // ← Новый параметр
+    identityId: string
   ): Promise<EncryptedStorage> {
     try {
       const textBytes = new TextEncoder().encode(text);
 
-      // 🔐 Get base key using provided identityId
-      const baseKey = await StorageService.getBaseKey(identityId);
-
-      const encryptionKey = await deriveEncryptionKeyFromHash(baseKey, handleId, context);
-      const { ciphertext: enc, iv } = await encryptAead(encryptionKey, textBytes);
+      // 🔐 Single non-extractable AES-GCM cache key for the identity.
+      const cacheKey = await StorageService.getBaseKey(identityId);
+      const { ciphertext: enc, iv } = await encryptAead(cacheKey, textBytes);
 
       return {
         encrypted: enc,
@@ -341,32 +338,25 @@ export class StorageService {
   }
 
   /**
-   * Шифрование бинарных данных
+   * Шифрование бинарных данных (single non-extractable cache key per identity).
+   * `handleId` is accepted for API stability but unused under the unified
+   * cache-key model. The ciphertext carries the GCM tag appended (encryptAead),
+   * so no separate `authTag` is stored — decryptData handles files and messages
+   * uniformly.
    */
   static async encryptBinaryData(
     data: Uint8Array,
     handleId: string,
-    context: 'file'
+    identityId: string,
+    context: 'file' = 'file'
   ): Promise<EncryptedStorage> {
     try {
-      const salt = await this.generateFileSalt(handleId);
-      const key = await this.deriveFileKey(handleId, salt);
-      const iv = randomBytes(12);
-
-      const encrypted = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: toArrayBuffer(iv) },
-        key,
-        toArrayBuffer(data)
-      );
-
-      const encryptedArray = new Uint8Array(encrypted);
-      const ciphertext = encryptedArray.slice(0, -16);
-      const authTag = encryptedArray.slice(-16);
+      const cacheKey = await StorageService.getBaseKey(identityId);
+      const { ciphertext: enc, iv } = await encryptAead(cacheKey, data);
 
       return {
-        encrypted: ciphertext,
+        encrypted: enc,
         iv,
-        authTag,
         context,
         timestamp: Date.now(),
       };
@@ -379,7 +369,10 @@ export class StorageService {
   }
 
   /**
-   * Дешифрование данных (hash-based, non-extractable CryptoKey)
+   * Дешифрование данных (single non-extractable cache key per identity).
+   * `handleId` is accepted for API stability but unused under the unified
+   * cache-key model. Handles both messages and files (ciphertext carries the
+   * GCM tag appended).
    */
   static async decryptData(
     encryptedStorage: EncryptedStorage,
@@ -390,16 +383,10 @@ export class StorageService {
       if (!identityId) {
         throw new Error('Identity ID not available');
       }
-      const baseKey = await StorageService.getBaseKey(identityId);
-
-      const encryptionKey = await deriveEncryptionKeyFromHash(
-        baseKey,
-        handleId,
-        encryptedStorage.context
-      );
+      const cacheKey = await StorageService.getBaseKey(identityId);
 
       const decrypted = await decryptAead(
-        encryptionKey,
+        cacheKey,
         encryptedStorage.encrypted,
         encryptedStorage.iv
       );
@@ -457,15 +444,12 @@ export class StorageService {
 
       const textBytes = new TextEncoder().encode(content);
 
-      // Внутри saveEncryptedMessage, где было получение privateKeyHash:
-
       if (!identityId) {
         throw new Error('Identity ID not available');
       }
-      const baseKey = await StorageService.getBaseKey(identityId);
+      const cacheKey = await StorageService.getBaseKey(identityId);
 
-      const encryptionKey = await deriveEncryptionKeyFromHash(baseKey, handleId, 'message');
-      const { ciphertext: enc, iv: newIv } = await encryptAead(encryptionKey, textBytes);
+      const { ciphertext: enc, iv: newIv } = await encryptAead(cacheKey, textBytes);
 
       const message: Message = {
         id,
@@ -473,7 +457,7 @@ export class StorageService {
         senderId,
         contentType: 'text',
         encryptedContent: convertUint8ToArrayBuffer(enc),
-        iv: toArrayBuffer(newIv),
+        iv: convertUint8ToArrayBuffer(newIv),
         timestamp: Date.now(),
         isOwn,
         status: 'sent',
@@ -529,7 +513,7 @@ export class StorageService {
             continue;
           }
 
-          const baseKey = await StorageService.getBaseKey(identityId);
+          const cacheKey = await StorageService.getBaseKey(identityId);
 
           const encryptedStorage: EncryptedStorage = {
             encrypted: convertArrayBufferToUint8(msg.encryptedContent),
@@ -538,9 +522,8 @@ export class StorageService {
             timestamp: msg.timestamp,
           };
 
-          const encryptionKey = await deriveEncryptionKeyFromHash(baseKey, handleId, 'message');
           const decrypted = await decryptAead(
-            encryptionKey,
+            cacheKey,
             encryptedStorage.encrypted,
             encryptedStorage.iv
           );
@@ -962,49 +945,6 @@ export class StorageService {
   // ==========================================================================
   // Private Helpers
   // ==========================================================================
-
-  /**
-   * Генерация соли для файлов
-   */
-  private static async generateFileSalt(handleId: string): Promise<Uint8Array> {
-    const handleIdBytes = fromBase64(handleId);
-    const timestampBytes = new TextEncoder().encode(Date.now().toString());
-
-    const combined = new Uint8Array(handleIdBytes.length + timestampBytes.length);
-    combined.set(handleIdBytes);
-    combined.set(timestampBytes, handleIdBytes.length);
-
-    const hash = await crypto.subtle.digest('SHA-256', combined);
-    return new Uint8Array(hash);
-  }
-
-  /**
-   * Деривация ключа для файлов
-   */
-  private static async deriveFileKey(handleId: string, salt: Uint8Array): Promise<CryptoKey> {
-    const handleIdBytes = fromBase64(handleId);
-
-    const baseKey = await crypto.subtle.importKey(
-      'raw',
-      toArrayBuffer(handleIdBytes),
-      'PBKDF2',
-      false,
-      ['deriveKey']
-    );
-
-    return crypto.subtle.deriveKey(
-      {
-        name: 'PBKDF2',
-        salt: toArrayBuffer(salt),
-        iterations: this.DEFAULT_KDF_ITERATIONS,
-        hash: 'SHA-256',
-      },
-      baseKey,
-      { name: 'AES-GCM', length: this.AES_KEY_LENGTH },
-      false,
-      ['encrypt', 'decrypt']
-    );
-  }
 
   private static async enforceMessageLimit(chatId: string, limit: number): Promise<void> {
     try {

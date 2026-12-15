@@ -3,7 +3,6 @@ import type { ApiResponse, LoginCredentials, LoginResponse, ProfileResponse } fr
 import type { RefreshTokenResponse, Session } from '@/types/account';
 import type { FullProfile } from '~/types/profile';
 import { signRawToBase64 } from '@me2em/crypto';
-import { pkcs8ToRawPrivateKey } from '@/lib/identity';
 import { UserService } from './user.service';
 import { DeviceService } from './device.service';
 import { API_CONFIG } from './api-config';
@@ -49,10 +48,9 @@ export class AuthService {
 
     const { challengeId, challenge } = challengeData.data;
 
-    // Sign the challenge with the caller-supplied private key (PKCS#8). The
-    // raw 32-byte key is extracted and signed via @me2em/crypto's Ed25519
-    // backend; this runs during account creation/recovery, before the key is
-    // destroyed.
+    // Sign the challenge with the caller-supplied raw 32-byte Ed25519 private
+    // key via @me2em/crypto's backend. This runs during account
+    // creation/recovery, before the key is destroyed.
 
     // Note: The privateKey parameter should be provided by the caller
     // If not available, it means we're trying to login without a proper key derivation
@@ -63,7 +61,7 @@ export class AuthService {
     }
 
     const signature = signRawToBase64(
-      pkcs8ToRawPrivateKey(credentials.privateKey),
+      credentials.privateKey,
       new TextEncoder().encode(challenge)
     );
 

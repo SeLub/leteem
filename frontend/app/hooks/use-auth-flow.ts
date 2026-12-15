@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { toast } from 'sonner';
 import { generateSeedPhrase } from '@me2em/core';
-import { hashPrivateKey, pkcs8ToRawPrivateKey } from '@/lib/identity';
+import { hashIdentityMaterial, importAeadKey } from '@me2em/crypto';
 import {
   AccountService,
   secureClearUint8Array,
@@ -105,10 +105,10 @@ export function useAuthFlow() {
     }
   };
 
-  const loginOnly = async (publicKeyBase64: string, privateKey?: Uint8Array) => {
+  const loginOnly = async (identityId: string, privateKey?: Uint8Array) => {
     const { deviceId, deviceName } = AccountService.getDeviceInfo();
     const loginResult = await AuthService.login({
-      publicKey: publicKeyBase64,
+      publicKey: identityId,
       privateKey,
       deviceId,
       deviceName,
@@ -129,37 +129,29 @@ export function useAuthFlow() {
   const handlePasswordRecovery = async (password: string) => {
     setLoading(true);
     try {
-      const { publicKeyBase64, privateKey } = await AccountService.recoverWithPassword(password);
-      const loginResult = await loginOnly(publicKeyBase64, privateKey);
+      const { identityId, privateKey } = await AccountService.recoverWithPassword(password);
+      const loginResult = await loginOnly(identityId, privateKey);
 
       await StorageService.initialize(loginResult.identityId);
 
-      const rawPrivateKey = pkcs8ToRawPrivateKey(privateKey); // privateKey ещё валиден (это копия)
-      const privateKeyHash = await hashPrivateKey(rawPrivateKey);
+      const loginMaterial = await hashIdentityMaterial(privateKey, identityId);
+      const cacheKey = await importAeadKey(loginMaterial);
 
-      const baseKey = await crypto.subtle.importKey(
-        'raw',
-        privateKeyHash as BufferSource,
-        { name: 'PBKDF2', hash: 'SHA-256' },
-        false, // 🔑 extractable: false
-        ['deriveKey']
-      );
+      await StorageService.storeEncryptionKey(loginResult.identityId, cacheKey);
+      setSessionCryptoKey(cacheKey);
 
-      await StorageService.storeEncryptionKey(loginResult.identityId, baseKey);
-      setSessionCryptoKey(baseKey);
-
-      secureClearUint8Array(privateKeyHash);
-      secureClearUint8Array(rawPrivateKey);
+      secureClearUint8Array(loginMaterial);
+      secureClearUint8Array(privateKey);
 
       const storedKey = await StorageService.getPublicKey();
-      if (storedKey && storedKey !== publicKeyBase64) {
+      if (storedKey && storedKey !== identityId) {
         throw new Error(
           'Seed verification failed: Public key mismatch. This password does not match your account.'
         );
       }
 
       if (!storedKey) {
-        await StorageService.storePublicKey(publicKeyBase64);
+        await StorageService.storePublicKey(identityId);
       }
 
       // Show appropriate modal based on login result
@@ -182,37 +174,29 @@ export function useAuthFlow() {
   const handleSeedRecovery = async (recoveredSeed: string[]) => {
     setLoading(true);
     try {
-      const { publicKeyBase64, privateKey } = await AccountService.recoverWithSeed(recoveredSeed);
-      const loginResult = await loginOnly(publicKeyBase64, privateKey);
+      const { identityId, privateKey } = await AccountService.recoverWithSeed(recoveredSeed);
+      const loginResult = await loginOnly(identityId, privateKey);
 
       await StorageService.initialize(loginResult.identityId);
 
-      const rawPrivateKey = pkcs8ToRawPrivateKey(privateKey); // privateKey ещё валиден (это копия)
-      const privateKeyHash = await hashPrivateKey(rawPrivateKey);
+      const loginMaterial = await hashIdentityMaterial(privateKey, identityId);
+      const cacheKey = await importAeadKey(loginMaterial);
 
-      const baseKey = await crypto.subtle.importKey(
-        'raw',
-        privateKeyHash as BufferSource,
-        { name: 'PBKDF2', hash: 'SHA-256' },
-        false, // 🔑 extractable: false
-        ['deriveKey']
-      );
+      await StorageService.storeEncryptionKey(loginResult.identityId, cacheKey);
+      setSessionCryptoKey(cacheKey);
 
-      await StorageService.storeEncryptionKey(loginResult.identityId, baseKey);
-      setSessionCryptoKey(baseKey);
-
-      secureClearUint8Array(privateKeyHash);
-      secureClearUint8Array(rawPrivateKey);
+      secureClearUint8Array(loginMaterial);
+      secureClearUint8Array(privateKey);
 
       const storedKey = await StorageService.getPublicKey();
-      if (storedKey && storedKey !== publicKeyBase64) {
+      if (storedKey && storedKey !== identityId) {
         throw new Error(
           'Seed verification failed: Public key mismatch. This seed does not match your account.'
         );
       }
 
       if (!storedKey) {
-        await StorageService.storePublicKey(publicKeyBase64);
+        await StorageService.storePublicKey(identityId);
       }
 
       // Show appropriate modal based on login result
