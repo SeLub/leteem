@@ -1,6 +1,6 @@
 // /home/selub/Documents/progs/besafechat/frontend/app/components/middle-header.tsx
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { useOnlineStatusContext } from '@/hooks/use-online-status-context';
 import { Info, MoreVertical, Phone, ShieldCheck, Video } from 'lucide-react';
 

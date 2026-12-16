@@ -8,7 +8,7 @@ import { NewChatModal } from '@/components/new-chat-modal';
 import { RightPanel } from '@/components/right-panel';
 import { useAuth } from '@/hooks/use-auth-context';
 import { useChats } from '@/hooks/use-chats';
-import { useMediaQuery } from '@/hooks/use-media-query';
+import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
 import { useOnlineStatusContext } from '@/hooks/use-online-status-context';
 import { useWebSocketNotifications } from '@/hooks/use-websocket-notifications';
 import { useContactRequestsSync } from '@/hooks/use-contact-requests-sync';

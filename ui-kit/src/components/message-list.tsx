@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { getUserAccentColor } from '@/lib/colors';
+import { getUserAccentColor } from '@leteem/ui-kit/lib/colors';
 
 interface MessageListProps {
   messages: {

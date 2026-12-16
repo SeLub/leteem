@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import { Button } from '@/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { Send, Plus, Smile, Mic, Image as ImageIcon, FileText, Video } from 'lucide-react';
 import React from 'react';
 

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Drawer } from 'vaul';
-import { useMediaQuery } from '~/hooks/use-media-query';
+import { useMediaQuery } from '../hooks/use-media-query';
 import { X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 

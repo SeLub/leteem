@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { type Theme, ThemeContext } from './theme-context';
+import { type Theme, ThemeContext } from '@leteem/ui-kit/hooks/theme-context';
 import { useProfileSettings } from './use-profile-settings';
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {

@@ -1,6 +1,6 @@
-import { useTheme } from '~/hooks/use-theme-context';
+import { useTheme } from '@leteem/ui-kit/hooks/use-theme-context';
 import { Check, Palette, Sparkles, ShieldCheck, Sun } from 'lucide-react';
-import { ResponsiveModal } from './ui/responsive-modal';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 
 interface ThemeSelectorModalProps {
   isOpen: boolean;

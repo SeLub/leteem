@@ -1,11 +1,11 @@
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { Check, Clock, Send, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { API_ENDPOINTS } from '@/services/api-gateway';
 import { handleApiResponse } from '@/services/api-utils';
-import { ResponsiveModal } from './ui/responsive-modal';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 import { type ContactRequest } from '@/types/api';
 
 interface ContactRequestsProps {

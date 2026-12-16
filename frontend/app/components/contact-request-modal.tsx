@@ -1,6 +1,6 @@
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
-import { ResponsiveModal } from './ui/responsive-modal';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 import { type ContactRequest } from '@/types/api';
 
 interface ContactRequestModalProps {

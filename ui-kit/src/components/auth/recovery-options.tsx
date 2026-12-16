@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 // CloudDownload — отличная альтернатива, подчеркивающая загрузку из облака
 import { FileText, ChevronLeft, CloudDownload, Send, AlertCircle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 
 interface RecoveryOptionsProps {
   onPasswordRecovery: (password: string) => void;

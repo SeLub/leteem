@@ -1,8 +1,8 @@
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { ArrowLeft, Check } from 'lucide-react';
 import { type Notification } from '@/hooks/use-notifications';
-import { formatTime, getInitials } from '~/lib/utils';
+import { formatTime, getInitials } from '@leteem/ui-kit/lib/utils';
 
 interface NotificationListProps {
   notifications: Notification[];

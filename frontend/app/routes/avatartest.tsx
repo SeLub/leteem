@@ -1,7 +1,7 @@
 import type { ChangeEvent } from 'react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Button } from '~/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { MediaService } from '~/services/media.service';
 
 export default function AvatarTestRoute() {

@@ -1,6 +1,6 @@
 // app/components/username-setup-modal.tsx
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { Switch } from '@leteem/ui-kit/ui/switch';
 import { UserService } from '@/services/user.service';
 import { AtSign, CheckCircle, X, XCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';

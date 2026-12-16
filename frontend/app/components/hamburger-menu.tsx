@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { Switch } from '@leteem/ui-kit/ui/switch';
 import { useNotifications } from '@/hooks/use-notifications';
 import { useContactRequests } from '@/hooks/use-contact-requests';
 import { API_ENDPOINTS } from '@/services/api-gateway';

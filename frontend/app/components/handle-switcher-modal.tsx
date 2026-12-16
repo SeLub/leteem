@@ -4,8 +4,8 @@ import { Drawer } from 'vaul';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X, Check } from 'lucide-react';
 import type { Handle } from '~/types/handle';
-import { useMediaQuery } from '~/hooks/use-media-query';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
 import { useAvatarUpdate } from '~/hooks/avatar-update-context';
 
 interface HandleSwitcherModalProps {

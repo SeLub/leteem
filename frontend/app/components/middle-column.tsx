@@ -1,5 +1,5 @@
-import { MessageInput } from '@/components/message-input';
-import { MessageList } from '@/components/message-list';
+import { MessageInput } from '@leteem/ui-kit/components/message-input';
+import { MessageList } from '@leteem/ui-kit/components/message-list';
 import { MiddleHeader } from '@/components/middle-header';
 
 interface MiddleColumnProps {

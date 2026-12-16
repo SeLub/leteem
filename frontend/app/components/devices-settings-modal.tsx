@@ -1,9 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Button } from '@/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { QrCode, Smartphone, Monitor, Tablet, ShieldCheck, LogOut } from 'lucide-react';
 import { toast } from 'sonner';
 import { API_ENDPOINTS } from '@/services/api-gateway';
-import { ResponsiveModal } from './ui/responsive-modal'; // Используем нашу новую обертку
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal'; // Используем нашу новую обертку
 import { type Session } from '@/types';
 
 interface DevicesSettingsModalProps {

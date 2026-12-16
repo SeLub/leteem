@@ -1,17 +1,17 @@
-import { Button } from '@/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { AnimatePresence, motion } from 'framer-motion'; // Добавим для "летности"
 import React from 'react';
 import { useAuthFlow } from '~/hooks/use-auth-flow';
-import { useMediaQuery } from '~/hooks/use-media-query';
+import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
 
 // Auth component imports (needed for rendering in JSX)
-import { MethodSelection } from '@/components/auth/method-selection';
-import { PasswordCreation } from '@/components/auth/password-creation';
-import { RecoveryOptions } from '@/components/auth/recovery-options';
-import { SeedDisplay } from '@/components/auth/seed-display';
-import { SeedVerification } from '@/components/auth/seed-verification';
-import { AccountRecoveredModal } from '@/components/modals/account-recovered-modal';
-import { NewAccountCreatedModal } from '@/components/modals/new-account-created-modal';
+import { MethodSelection } from '@leteem/ui-kit/components/auth/method-selection';
+import { PasswordCreation } from '@leteem/ui-kit/components/auth/password-creation';
+import { RecoveryOptions } from '@leteem/ui-kit/components/auth/recovery-options';
+import { SeedDisplay } from '@leteem/ui-kit/components/auth/seed-display';
+import { SeedVerification } from '@leteem/ui-kit/components/auth/seed-verification';
+import { AccountRecoveredModal } from '@leteem/ui-kit/components/modals/account-recovered-modal';
+import { NewAccountCreatedModal } from '@leteem/ui-kit/components/modals/new-account-created-modal';
 
 export default function AuthRoute() {
   const {

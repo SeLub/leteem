@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { Switch } from '@leteem/ui-kit/ui/switch';
 import { Shield, Eye, EyeOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '~/hooks/use-auth-context';
 import { API_ENDPOINTS } from '@/services/api-gateway';
-import { ResponsiveModal } from './ui/responsive-modal';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 
 interface PrivacySettingsModalProps {
   isOpen: boolean;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Button } from '~/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { generateSeedPhrase } from '@me2em/core';
 import { deriveKeyPairFromSeed, hashPrivateKey, pkcs8ToRawPrivateKey } from '~/lib/identity';
 import { StorageService } from '~/services/storage.service';

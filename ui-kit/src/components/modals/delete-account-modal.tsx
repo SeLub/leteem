@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { Drawer } from 'vaul';
 import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, Lock, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { useMediaQuery } from '~/hooks/use-media-query';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
 
 interface DeleteAccountModalProps {
   isOpen: boolean;

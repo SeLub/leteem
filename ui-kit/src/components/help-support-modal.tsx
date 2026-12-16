@@ -1,5 +1,5 @@
 import { LifeBuoy, BookOpen, MessageSquare, Github, ExternalLink, ShieldCheck } from 'lucide-react';
-import { ResponsiveModal } from './ui/responsive-modal';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 
 interface HelpSupportModalProps {
   isOpen: boolean;

@@ -1,7 +1,7 @@
 // /home/selub/Documents/progs/besafechat/frontend/app/components/chat-list.tsx
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
-import { getInitials } from '@/lib/utils';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { getInitials } from '@leteem/ui-kit/lib/utils';
 import { Plus, Search, MessageSquareDashed } from 'lucide-react';
 import { useOnlineStatusContext } from '@/hooks/use-online-status-context';
 

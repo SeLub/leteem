@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Camera } from 'lucide-react';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
 import { MediaService } from '@/services/media.service';
 import { useAvatarUpdate } from '~/hooks/avatar-update-context';
 import { apiRequest } from '@/services/api-utils';

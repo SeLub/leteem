@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom';
 import { Drawer } from 'vaul';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X, HardDrive, ShieldCheck, Clock, Trash2, AlertTriangle } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { type MessageRetentionPeriod } from '@/lib/db/schema';
 import { StorageService, type StorageInfo } from '@/services/storage.service';
 import { useProfileSettings } from '@/hooks/use-profile-settings';
 import { useAuth } from '@/hooks/use-auth-context';
-import { useMediaQuery } from '@/hooks/use-media-query';
+import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
 import { toast } from 'sonner';
 import { useState } from 'react';
 

@@ -1,6 +1,6 @@
 import { AlertCircle } from 'lucide-react';
-import { ResponsiveModal } from '../ui/responsive-modal';
-import { Button } from '../ui/button';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
+import { Button } from '@leteem/ui-kit/ui/button';
 
 interface NewAccountCreatedModalProps {
   isOpen: boolean;

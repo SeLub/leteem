@@ -20,6 +20,7 @@
     "@me2em/core": "1.0.0-rc.11",
     "@me2em/crypto": "1.1.0-rc.2",
     "@me2em/react": "1.0.0-rc.5",
+    "@leteem/ui-kit": "workspace:*",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-slot": "^1.2.4",
     "@radix-ui/react-switch": "^1.2.6",

@@ -1,11 +1,11 @@
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { useAuth } from '~/hooks/use-auth-context';
 import { apiRequest } from '@/services/api-utils';
 import { Search, User, Sparkles, Send, ShieldAlert, BadgeCheck } from 'lucide-react';
  import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ResponsiveModal } from './ui/responsive-modal';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 
 interface NewChatModalProps {
   isOpen: boolean;

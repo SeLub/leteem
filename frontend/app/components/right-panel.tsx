@@ -1,10 +1,10 @@
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { Switch } from '@leteem/ui-kit/ui/switch';
 import { Phone, Video, Search } from 'lucide-react';
 import { useOnlineStatusContext } from '@/hooks/use-online-status-context';
-import { ResponsiveModal } from './ui/responsive-modal';
-import { useMediaQuery } from '@/hooks/use-media-query';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
+import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
 
 interface RightPanelProps {
   isOpen: boolean;

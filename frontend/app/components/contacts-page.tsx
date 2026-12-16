@@ -1,6 +1,6 @@
 // /home/selub/Documents/progs/besafechat/frontend/app/components/contacts-page.tsx
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Button } from '@/components/ui/button';
+import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { useContactRequests } from '~/hooks/use-contact-requests';
 import { useContactRequestsStore } from '~/hooks/contact-requests-store-context';
 import { ArrowLeft, ChevronDown, ChevronRight, Clock, MessageCircle } from 'lucide-react';

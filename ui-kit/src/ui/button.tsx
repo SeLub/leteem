@@ -3,7 +3,7 @@ import { Slot } from '@radix-ui/react-slot';
 import { type VariantProps } from 'class-variance-authority'; // Keep type VariantProps for the interface
 import { buttonVariants } from './button-variants'; // Import from new file
 
-import { cn } from '~/lib/utils';
+import { cn } from '../lib/utils';
 
 function Button({
   className,

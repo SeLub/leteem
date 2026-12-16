@@ -7,7 +7,7 @@ import type { Handle } from '~/types/handle';
 import { HandlesList } from './handles-list';
 import { ProfileEditor } from './profile-editor';
 import { ProfileAvatarSection } from './profile-avatar-section';
-import { useMediaQuery } from '~/hooks/use-media-query';
+import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
 
 interface HandleProfilesModalProps {
   isOpen: boolean;

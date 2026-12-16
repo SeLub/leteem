@@ -1,5 +1,5 @@
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@leteem/ui-kit/ui/button';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@leteem/ui-kit/ui/dialog';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { API_ENDPOINTS } from '@/services/api-gateway';

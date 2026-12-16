@@ -13,7 +13,7 @@ import { OnlineStatusProvider } from '@/hooks/use-online-status-context';
 import type { Route } from './+types/root';
 import './app.css';
 
-import { Toaster } from '@/components/ui/sonner';
+import { Toaster } from '@leteem/ui-kit/ui/sonner';
 import { AuthProvider } from '@/hooks/use-auth';
 import { ContactRequestsProvider } from '@/hooks/use-contact-requests';
 import { ThemeProvider } from '@/hooks/use-theme';

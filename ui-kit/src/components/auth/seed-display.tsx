@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/button';
+import { Button } from '@leteem/ui-kit/ui/button';
 import { motion } from 'framer-motion';
 import { Check, Copy, Download, Eye, EyeOff, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';

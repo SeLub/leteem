@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, Globe2 } from 'lucide-react';
-import { ResponsiveModal } from './ui/responsive-modal';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 import { toast } from 'sonner';
 import { useProfileSettings, type Language } from '@/hooks/use-profile-settings';
 
