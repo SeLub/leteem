@@ -21,7 +21,6 @@
     "@me2em/crypto": "1.1.0-rc.2",
     "@me2em/react": "1.0.0-rc.5",
     "@leteem/ui-kit": "workspace:*",
-    "@radix-ui/react-dialog": "^1.1.15",
     "@react-router/node": "^7.9.2",
     "@react-router/serve": "^7.9.2",
     "dexie": "^3.2.7",
@@ -32,8 +31,7 @@
     "react-dom": "^19.1.1",
     "react-router": "^7.9.2",
     "socket.io-client": "^4.8.1",
-    "sonner": "^2.0.7",
-    "vaul": "^1.1.2"
+    "sonner": "^2.0.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",

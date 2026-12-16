@@ -170,21 +170,19 @@ function AuthAndModals() {
   const [recoveredModal, setRecoveredModal] = useState(false);
   return (
     <Section title="Auth screens & modals (components/auth/*, components/modals/*)">
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">MethodSelection</p>
-          <MethodSelection
-            onSelectCloud={() => toast('Selected cloud custody')}
-            onSelectSelfCustody={() => toast('Selected self-custody')}
-          />
-        </div>
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">Modals</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={() => setThemeModal(true)}>ThemeSelectorModal</Button>
-            <Button variant="outline" onClick={() => setHelpModal(true)}>HelpSupportModal</Button>
-            <Button variant="outline" onClick={() => setRecoveredModal(true)}>AccountRecoveredModal</Button>
-          </div>
+      <div className="space-y-2">
+        <p className="text-xs text-muted-foreground">MethodSelection</p>
+        <MethodSelection
+          onSelectCloud={() => toast('Selected cloud custody')}
+          onSelectSelfCustody={() => toast('Selected self-custody')}
+        />
+      </div>
+      <div className="space-y-2 pt-4 border-t">
+        <p className="text-xs text-muted-foreground">Modals</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setThemeModal(true)}>ThemeSelectorModal</Button>
+          <Button variant="outline" onClick={() => setHelpModal(true)}>HelpSupportModal</Button>
+          <Button variant="outline" onClick={() => setRecoveredModal(true)}>AccountRecoveredModal</Button>
         </div>
       </div>
       <ThemeSelectorModal isOpen={themeModal} onClose={() => setThemeModal(false)} />

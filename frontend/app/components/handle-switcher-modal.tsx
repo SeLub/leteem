@@ -1,11 +1,8 @@
 import * as React from 'react';
-import { createPortal } from 'react-dom';
-import { Drawer } from 'vaul';
-import * as Dialog from '@radix-ui/react-dialog';
-import { X, Check } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { Handle } from '~/types/handle';
-import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
 import { Avatar, AvatarFallback, AvatarImage } from '@leteem/ui-kit/ui/avatar';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 import { useAvatarUpdate } from '~/hooks/avatar-update-context';
 
 interface HandleSwitcherModalProps {
@@ -27,14 +24,8 @@ export function HandleSwitcherModal({
   isLoading,
   onEditHandle,
 }: HandleSwitcherModalProps) {
-  const { isMobile } = useMediaQuery();
-  const [mounted, setMounted] = React.useState(false);
   const [switchingHandleId, setSwitchingHandleId] = React.useState<string | null>(null);
   const { lastAvatarUpdateTimestamp } = useAvatarUpdate();
-
-  React.useEffect(() => setMounted(true), []);
-
-  if (!mounted || !isOpen) return null;
 
   const getInitials = (name?: string, handle?: Handle) => {
     if (name) {
@@ -133,79 +124,15 @@ export function HandleSwitcherModal({
     </div>
   );
 
-  // --- МОБИЛЬНАЯ ВЕРСИЯ (Drawer/BottomSheet) ---
-  if (isMobile) {
-    return createPortal(
-      <Dialog.Root open={isOpen} onOpenChange={onClose}>
-        <Dialog.Portal>
-          <Drawer.Root open={isOpen} onOpenChange={open => !open && onClose()}>
-            <Drawer.Portal>
-              <Drawer.Overlay className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[1000]" />
-              <Drawer.Content className="bg-card fixed bottom-0 left-0 right-0 z-[1001] flex flex-col rounded-t-[2.5rem] border-t border-primary/10 outline-none">
-                {/* Dialog Title and Description for accessibility */}
-                <Dialog.Title className="sr-only">Switch Handle</Dialog.Title>
-                <Dialog.Description className="sr-only">
-                  Select a handle to switch to
-                </Dialog.Description>
-
-                {/* Decorative swipe bar */}
-                <div className="mx-auto mt-4 h-1.5 w-12 shrink-0 rounded-full bg-primary/20" />
-
-                <div className="p-6 overflow-y-auto max-h-[80vh]">
-                  <div className="flex items-center justify-between mb-6">
-                    <h2 className="text-xl font-black italic tracking-tight">Switch Handle</h2>
-                    <button
-                      onClick={onClose}
-                      className="p-2 rounded-full bg-primary/5"
-                      aria-label="Close"
-                    >
-                      <X size={18} />
-                    </button>
-                  </div>
-
-                  {content}
-                </div>
-              </Drawer.Content>
-            </Drawer.Portal>
-          </Drawer.Root>
-        </Dialog.Portal>
-      </Dialog.Root>,
-      document.body
-    );
-  }
-
-  // --- ДЕСКТОП/ПЛАНШЕТ ВЕРСИЯ (Центрированная модалка) ---
-  return createPortal(
-    <Dialog.Root open={isOpen} onOpenChange={onClose}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-background/60 backdrop-blur-md z-[1000]" />
-        <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-[450px] bg-card rounded-[2rem] shadow-2xl z-[1001] overflow-hidden flex flex-col outline-none">
-          <div className="p-8">
-            <Dialog.Title className="text-xl font-black italic tracking-tight">
-              Switch Handle
-            </Dialog.Title>
-            <Dialog.Description className="sr-only">
-              Select a handle to switch to
-            </Dialog.Description>
-
-            <div className="flex items-center justify-between mb-6 mt-0">
-              <div className="flex-1" />
-              <Dialog.Close asChild>
-                <button
-                  onClick={onClose}
-                  className="p-2 rounded-full bg-primary/5 hover:bg-primary/10 transition-colors"
-                  aria-label="Close"
-                >
-                  <X size={18} />
-                </button>
-              </Dialog.Close>
-            </div>
-
-            <div className="max-h-[60vh] overflow-y-auto">{content}</div>
-          </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>,
-    document.body
+  return (
+    <ResponsiveModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Switch Handle"
+      desktopContentClassName="max-w-[450px] rounded-[2rem]"
+      mobileBodyClassName="max-h-[80vh] overflow-y-auto"
+    >
+      <div className="max-h-[60vh] overflow-y-auto">{content}</div>
+    </ResponsiveModal>
   );
 }

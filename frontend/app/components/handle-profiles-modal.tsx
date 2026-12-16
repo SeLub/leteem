@@ -1,13 +1,11 @@
-import * as React from 'react';
-import { createPortal } from 'react-dom';
-import { Drawer } from 'vaul';
-import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import type { Handle } from '~/types/handle';
 import { HandlesList } from './handles-list';
 import { ProfileEditor } from './profile-editor';
 import { ProfileAvatarSection } from './profile-avatar-section';
+import { ResponsiveModal } from '@leteem/ui-kit/ui/responsive-modal';
 import { useMediaQuery } from '@leteem/ui-kit/hooks/use-media-query';
+import { cn } from '@leteem/ui-kit/lib/utils';
 
 interface HandleProfilesModalProps {
   isOpen: boolean;
@@ -26,8 +24,11 @@ interface HandleProfilesModalProps {
 
 /**
  * Renders HandleProfilesModal that automatically adapts to device type:
- * - Desktop/Tablet: 3-column modal (list | avatar | editor) - wide 1000px
- * - Mobile: Drawer with stacked layout (accordion-style)
+ * - Desktop/Tablet: 3-column modal (list | avatar | editor) - wide up to 1200px
+ * - Mobile: Drawer with stacked layout
+ *
+ * Backed by the kit's ResponsiveModal (Drawer/Dialog/portal/a11y live in the kit);
+ * the wide multi-column layout + custom headers are provided as children.
  */
 export function HandleProfilesModal({
   isOpen,
@@ -44,144 +45,116 @@ export function HandleProfilesModal({
   onDeleteHandle,
 }: HandleProfilesModalProps) {
   const { isMobile, isTablet } = useMediaQuery();
-  const [mounted, setMounted] = React.useState(false);
   const selectedHandle = handles.find(h => h.id === selectedHandleId);
 
-  React.useEffect(() => setMounted(true), []);
+  const mobileContent = (
+    <div className="space-y-4">
+      {/* Mobile header (kit's hideHeader skips the default one) */}
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-black italic tracking-tight">Handle &amp; Profiles</h2>
+        <button
+          onClick={onClose}
+          className="p-2 rounded-full bg-primary/5"
+          aria-label="Close"
+        >
+          <X size={18} />
+        </button>
+      </div>
 
-  if (!mounted || !isOpen) return null;
+      {/* Handles List */}
+      <div>
+        <HandlesList
+          handles={handles}
+          selectedHandleId={selectedHandleId}
+          onSelectHandle={onSelectHandle}
+          onCreateHandle={onCreateHandle}
+          isLoading={isLoading}
+        />
+      </div>
 
-  // --- МОБИЛЬНАЯ ВЕРСИЯ (Drawer/BottomSheet) ---
-  if (isMobile) {
-    return createPortal(
-      <Dialog.Root open={isOpen} onOpenChange={onClose}>
-        <Dialog.Portal>
-          <Drawer.Root open={isOpen} onOpenChange={open => !open && onClose()}>
-            <Drawer.Portal>
-              <Drawer.Overlay className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[1000]" />
-              <Drawer.Content className="bg-card fixed bottom-0 left-0 right-0 z-[1001] flex flex-col rounded-t-[2.5rem] border-t border-primary/10 outline-none">
-                {/* Dialog Title and Description for accessibility */}
-                <Dialog.Title className="sr-only">Handle & Profiles</Dialog.Title>
-                <Dialog.Description className="sr-only">
-                  Modal content for Handle & Profiles
-                </Dialog.Description>
+      {/* Selected Handle Details */}
+      {selectedHandle && (
+        <div className="space-y-4 pt-2 border-t border-primary/10">
+          {/* Avatar Section */}
+          <ProfileAvatarSection
+            handle={selectedHandle}
+            onUpdateHandle={onUpdateHandle}
+            onSetPrimary={onSetPrimaryHandle}
+            onDeleteHandle={onDeleteHandle}
+            isLoading={isSaving}
+          />
 
-                {/* Decorative swipe bar */}
-                <div className="mx-auto mt-4 h-1.5 w-12 shrink-0 rounded-full bg-primary/20" />
+          {/* Profile Editor */}
+          <ProfileEditor handle={selectedHandle} onSave={onSaveProfile} isSaving={isSaving} />
+        </div>
+      )}
+    </div>
+  );
 
-                <div className="p-6 overflow-y-auto max-h-[80vh]">
-                  <div className="flex items-center justify-between mb-6">
-                    <h2 className="text-xl font-black italic tracking-tight">Handle & Profiles</h2>
-                    <button
-                      onClick={onClose}
-                      className="p-2 rounded-full bg-primary/5"
-                      aria-label="Close"
-                    >
-                      <X size={18} />
-                    </button>
-                  </div>
+  const desktopContent = (
+    <>
+      {/* Header */}
+      <div className="flex items-center justify-between p-6 border-b border-primary/10">
+        <h2 className="text-xl font-black">Handle &amp; Profiles</h2>
+        <button
+          onClick={onClose}
+          className="text-foreground/60 hover:text-foreground transition-colors"
+          aria-label="Close"
+        >
+          <X className="h-5 w-5" />
+        </button>
+      </div>
 
-                  <div className="space-y-4">
-                    {/* Handles List */}
-                    <div>
-                      <HandlesList
-                        handles={handles}
-                        selectedHandleId={selectedHandleId}
-                        onSelectHandle={onSelectHandle}
-                        onCreateHandle={onCreateHandle}
-                        isLoading={isLoading}
-                      />
-                    </div>
-
-                    {/* Selected Handle Details */}
-                    {selectedHandle && (
-                      <div className="space-y-4 pt-2 border-t border-primary/10">
-                        {/* Avatar Section */}
-                        <ProfileAvatarSection
-                          handle={selectedHandle}
-                          onUpdateHandle={onUpdateHandle}
-                          onSetPrimary={onSetPrimaryHandle}
-                          onDeleteHandle={onDeleteHandle}
-                          isLoading={isSaving}
-                        />
-
-                        {/* Profile Editor */}
-                        <ProfileEditor
-                          handle={selectedHandle}
-                          onSave={onSaveProfile}
-                          isSaving={isSaving}
-                        />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </Drawer.Content>
-            </Drawer.Portal>
-          </Drawer.Root>
-        </Dialog.Portal>
-      </Dialog.Root>,
-      document.body
-    );
-  }
-
-  // --- ДЕСКТОП/ПЛАНШЕТ ВЕРСИЯ (Центрированная модалка - широкая) ---
-  return createPortal(
-    <Dialog.Root open={isOpen} onOpenChange={onClose}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-background/60 backdrop-blur-md z-[1000]" />
-        <Dialog.Content className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full bg-card rounded-[2rem] shadow-2xl z-[1001] overflow-hidden flex flex-col max-h-[85vh] ${
-          isTablet ? 'max-w-[90vw]' : 'max-w-[1200px]'
-        }`}>
-          {/* Header */}
-          <div className="flex items-center justify-between p-6 border-b border-primary/10">
-            <h2 className="text-xl font-black">Handle & Profiles</h2>
-            <Dialog.Close asChild>
-              <button
-                onClick={onClose}
-                className="text-foreground/60 hover:text-foreground transition-colors"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </Dialog.Close>
+      {/* Content */}
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="grid grid-cols-12 gap-6 h-full">
+          {/* Left: Handles List */}
+          <div className="col-span-3 border-r border-primary/10 pr-6 overflow-y-auto">
+            <HandlesList
+              handles={handles}
+              selectedHandleId={selectedHandleId}
+              onSelectHandle={onSelectHandle}
+              onCreateHandle={onCreateHandle}
+              isLoading={isLoading}
+            />
           </div>
 
-          {/* Content */}
-          <div className="flex-1 overflow-y-auto p-6">
-            <div className="grid grid-cols-12 gap-6 h-full">
-              {/* Left: Handles List */}
-              <div className="col-span-3 border-r border-primary/10 pr-6 overflow-y-auto">
-                <HandlesList
-                  handles={handles}
-                  selectedHandleId={selectedHandleId}
-                  onSelectHandle={onSelectHandle}
-                  onCreateHandle={onCreateHandle}
-                  isLoading={isLoading}
-                />
-              </div>
-
-              {/* Middle: Profile Avatar & Settings */}
-              {selectedHandle && (
-                <div className="col-span-3 border-r border-primary/10 pr-6 overflow-y-auto">
-                  <ProfileAvatarSection
-                    handle={selectedHandle}
-                    onUpdateHandle={onUpdateHandle}
-                    onSetPrimary={onSetPrimaryHandle}
-                    onDeleteHandle={onDeleteHandle}
-                    isLoading={isSaving}
-                  />
-                </div>
-              )}
-
-              {/* Right: Profile Editor */}
-              <div className="col-span-6 overflow-y-auto">
-                <ProfileEditor handle={selectedHandle} onSave={onSaveProfile} isSaving={isSaving} />
-              </div>
+          {/* Middle: Profile Avatar & Settings */}
+          {selectedHandle && (
+            <div className="col-span-3 border-r border-primary/10 pr-6 overflow-y-auto">
+              <ProfileAvatarSection
+                handle={selectedHandle}
+                onUpdateHandle={onUpdateHandle}
+                onSetPrimary={onSetPrimaryHandle}
+                onDeleteHandle={onDeleteHandle}
+                isLoading={isSaving}
+              />
             </div>
+          )}
+
+          {/* Right: Profile Editor */}
+          <div className="col-span-6 overflow-y-auto">
+            <ProfileEditor handle={selectedHandle} onSave={onSaveProfile} isSaving={isSaving} />
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>,
-    document.body
+        </div>
+      </div>
+    </>
+  );
+
+  return (
+    <ResponsiveModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Handle & Profiles"
+      hideHeader
+      desktopContentClassName={cn(
+        'rounded-[2rem] max-h-[85vh] flex flex-col',
+        isTablet ? 'max-w-[90vw]' : 'max-w-[1200px]'
+      )}
+      desktopBodyClassName="p-0"
+      mobileBodyClassName="p-6 max-h-[80vh] overflow-y-auto"
+    >
+      {isMobile ? mobileContent : desktopContent}
+    </ResponsiveModal>
   );
 }
