@@ -37,3 +37,5 @@ const Toaster = ({ ...props }: ToasterProps) => {
 };
 
 export { Toaster };
+// Re-export the toast() imperative helper so consumers don't need a direct sonner dep.
+export { toast } from 'sonner';
